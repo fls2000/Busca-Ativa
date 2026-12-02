@@ -287,7 +287,6 @@ function processarFotoComIA(input) {
 
   var file = input.files[0];
   var turma = document.getElementById("select-turma").value;
-  var dataHoje = new Date().toLocaleDateString("pt-BR"); // Ex: 02/12/2026
 
   mostrarStatusIA("⏳ Compactando imagem e enviando para leitura...", "carregando");
 
@@ -295,7 +294,6 @@ function processarFotoComIA(input) {
   reader.onload = function(e) {
     var img = new Image();
     img.onload = function() {
-      // Redimensiona mantendo nitidez para leitura do cabeçalho e caneta vermelha
       var canvas = document.createElement("canvas");
       var maxDim = 1600;
       var w = img.width;
@@ -318,27 +316,48 @@ function processarFotoComIA(input) {
 
       var base64Data = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
 
-      mostrarStatusIA("🤖 IA analisando a coluna do dia " + dataHoje + "...", "carregando");
+      mostrarStatusIA("🤖 IA identificando a coluna de hoje e faltas em vermelho...", "carregando");
 
       chamarServidor({
-        acao: "processarImagem",
-        dados: {
-          imagemBase64: base64Data,
-          mimeType: "image/jpeg",
-          turno: turnoAtual,
-          turma: turma,
-          dataReferencia: dataHoje
-        }
+        acao: "lerFotoIA",
+        base64: base64Data,
+        mimeType: "image/jpeg",
+        turma: turma,
+        turno: turnoAtual
       })
       .then(function(resp) {
         if (resp.erro) {
           mostrarStatusIA("❌ Erro na leitura: " + resp.erro, "erro");
-        } else {
-          var qtd = resp.alunos ? resp.alunos.length : 0;
-          mostrarStatusIA("✅ Leitura concluída! " + qtd + " falta(s) identificada(s) na coluna de hoje.", "sucesso");
-          carregarDadosPlanilha();
+          input.value = "";
+          return;
         }
-        input.value = "";
+
+        var nomes = resp.nomes || [];
+        if (!nomes.length) {
+          mostrarStatusIA("✅ Leitura concluída: nenhuma falta em vermelho encontrada na coluna de hoje.", "sucesso");
+          input.value = "";
+          return;
+        }
+
+        var alunos = nomes.map(function(nome) {
+          return { nome: nome, mensagem: criarMensagemPadrao(nome, turma, turnoAtual) };
+        });
+
+        mostrarStatusIA("⏳ " + alunos.length + " falta(s) identificada(s). Salvando na planilha...", "carregando");
+
+        chamarServidor({
+          acao: "salvarFaltas",
+          dados: { turno: turnoAtual, turma: turma, alunos: alunos }
+        })
+        .then(function() {
+          mostrarStatusIA("✅ " + alunos.length + " aluno(s) faltoso(s) salvo(s) com sucesso!", "sucesso");
+          carregarDadosPlanilha();
+          input.value = "";
+        })
+        .catch(function(err) {
+          mostrarStatusIA("❌ Erro ao salvar na planilha: " + err.message, "erro");
+          input.value = "";
+        });
       })
       .catch(function(err) {
         mostrarStatusIA("❌ Falha de conexão: " + err.message, "erro");
