@@ -282,7 +282,73 @@ function exportarCSV() {
   a.download = "Busca_Ativa_" + new Date().toLocaleDateString("pt-BR").replace(/\//g, "-") + ".csv";
   a.click();
 }
+function processarFotoComIA(input) {
+  if (!input.files || !input.files[0]) return;
 
+  var file = input.files[0];
+  var turma = document.getElementById("select-turma").value;
+  var dataHoje = new Date().toLocaleDateString("pt-BR"); // Ex: 02/12/2026
+
+  mostrarStatusIA("⏳ Compactando imagem e enviando para leitura...", "carregando");
+
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var img = new Image();
+    img.onload = function() {
+      // Redimensiona mantendo nitidez para leitura do cabeçalho e caneta vermelha
+      var canvas = document.createElement("canvas");
+      var maxDim = 1600;
+      var w = img.width;
+      var h = img.height;
+
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+
+      var base64Data = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+
+      mostrarStatusIA("🤖 IA analisando a coluna do dia " + dataHoje + "...", "carregando");
+
+      chamarServidor({
+        acao: "processarImagem",
+        dados: {
+          imagemBase64: base64Data,
+          mimeType: "image/jpeg",
+          turno: turnoAtual,
+          turma: turma,
+          dataReferencia: dataHoje
+        }
+      })
+      .then(function(resp) {
+        if (resp.erro) {
+          mostrarStatusIA("❌ Erro na leitura: " + resp.erro, "erro");
+        } else {
+          var qtd = resp.alunos ? resp.alunos.length : 0;
+          mostrarStatusIA("✅ Leitura concluída! " + qtd + " falta(s) identificada(s) na coluna de hoje.", "sucesso");
+          carregarDadosPlanilha();
+        }
+        input.value = "";
+      })
+      .catch(function(err) {
+        mostrarStatusIA("❌ Falha de conexão: " + err.message, "erro");
+        input.value = "";
+      });
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
 document.getElementById("nav-pc-captura").addEventListener("click", function() { mudarTela("captura"); });
 document.getElementById("nav-pc-whatsapp").addEventListener("click", function() { mudarTela("whatsapp"); });
 document.getElementById("nav-pc-relatorio").addEventListener("click", function() { mudarTela("relatorio"); });
